@@ -38,6 +38,13 @@ This guide outlines the steps to verify the functionality of your full-stack Sto
     - Stock: `50`
 - **Expected**: Product should appear in the table below.
 
+### Test 4b: Create Employee (Manager Only)
+- **Action**: While logged in as Manager, open "Employee Management". Create a new employee:
+    - Name: `alice`
+    - Role: `ACCOUNTANT`
+    - Password: `Alice@123`
+- **Expected**: Employee should appear in the list and be able to login separately.
+
 ### Test 5: Update Product
 - **Action**: Click "Edit" on the product you just created. Change stock to `100`. Click "Update Product".
 - **Expected**: Table should immediately reflect `100` stock.

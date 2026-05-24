@@ -10,10 +10,12 @@ Full-stack Store Management System built with:
 
 - `schema.sql` - MySQL database schema (EMPLOYEE, PRODUCT, SALE, SALE_ITEM)
 - `backend/server.js` - Express API with JWT auth, RBAC, raw SQL routes, and transaction-safe sale processing
-- `frontend/src/App.jsx` - Role-based app shell
+- `frontend/src/App.jsx` - Role-based router and app shell
 - `frontend/src/components/LoginPortal.jsx` - Unified neon login portal
 - `frontend/src/components/CashierDashboard.jsx` - Fast cashier interface + keypad/cart/checkout
 - `frontend/src/components/ManagerDashboard.jsx` - Inventory CRUD + sales analytics + logs
+- `frontend/src/components/EmployeeManager.jsx` - Dedicated employee details page for add/edit/delete
+- `frontend/src/components/AccountantDashboard.jsx` - Professional accounting dashboard (sales listing, summaries, top products)
 
 ## 2. Setup
 
@@ -48,13 +50,27 @@ Credentials are defined in `backend/.env`.
 - `POST /api/auth/login` - authenticate employee
 - `GET /api/products` - list products (manager/cashier)
 - `POST /api/products` - create product (manager)
+- `GET /api/employees` - list employees (manager)
+- `POST /api/employees` - create employee (manager)
+- `PUT /api/employees/:id` - update employee (manager)
+- `DELETE /api/employees/:id` - delete employee (manager)
 - `PUT /api/products/:id` - update product (manager)
 - `DELETE /api/products/:id` - delete product (manager)
 - `POST /api/sales/process` - process transaction with SQL transaction (cashier/manager)
 - `GET /api/dashboard/revenue?days=14` - revenue grouped by day (manager)
 - `GET /api/dashboard/logs` - recent sales logs (manager)
+- `GET /api/accountant/sales` - detailed sales (accountant/manager)
+- `GET /api/accountant/summary` - sales summary and top products (accountant/manager)
 
-## 4. Notes
+## 4. Routes
+
+- `/login` - login screen
+- `/admin` - manager dashboard
+- `/employees` - dedicated employee management page
+- `/cashier-panel` - cashier dashboard
+- `/accounts` - accountant dashboard
+
+## 5. Notes
 
 - All DB interactions in backend use explicit raw SQL strings with `mysql2`.
 - No ORM or query builder is used.

@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import { formatRupees } from '../utils/currency.js';
+import FloatingField from './FloatingField.jsx';
+import useSortableRows from '../hooks/useSortableRows.js';
 
 const blankProduct = {
   name: '',
@@ -18,22 +20,81 @@ function ManagerDashboard({
   onRefreshAll,
   onCreateProduct,
   onUpdateProduct,
-  onDeleteProduct
+  onDeleteProduct,
+  onManageEmployees
 }) {
   const [form, setForm] = useState(blankProduct);
   const [editingId, setEditingId] = useState(null);
 
+  const revenueSeries = useMemo(() => {
+    const byDay = new Map(
+      revenueData.map((day) => [String(day.sale_day).slice(0, 10), Number(day.daily_total || 0)])
+    );
+
+    const days = 14;
+    const series = [];
+
+    for (let offset = days - 1; offset >= 0; offset -= 1) {
+      const date = new Date();
+      date.setHours(0, 0, 0, 0);
+      date.setDate(date.getDate() - offset);
+
+      const key = date.toISOString().slice(0, 10);
+      series.push({
+        sale_day: key,
+        daily_total: byDay.get(key) || 0,
+        total_sales: 0
+      });
+    }
+
+    return series;
+  }, [revenueData]);
+
   const maxRevenue = useMemo(() => {
-    if (revenueData.length === 0) {
+    if (revenueSeries.length === 0) {
       return 1;
     }
 
-    return Math.max(...revenueData.map((day) => Number(day.daily_total || 0)), 1);
-  }, [revenueData]);
+    return Math.max(...revenueSeries.map((day) => Number(day.daily_total || 0)), 1);
+  }, [revenueSeries]);
 
   const totalRevenue = useMemo(
-    () => revenueData.reduce((sum, d) => sum + Number(d.daily_total || 0), 0),
-    [revenueData]
+    () => revenueSeries.reduce((sum, d) => sum + Number(d.daily_total || 0), 0),
+    [revenueSeries]
+  );
+
+  const avgRevenue = useMemo(() => {
+    if (revenueSeries.length === 0) {
+      return 0;
+    }
+
+    return totalRevenue / revenueSeries.length;
+  }, [revenueSeries.length, totalRevenue]);
+
+  const { sortedRows: sortedProducts, sortConfig: productSort, handleSort: handleProductSort } = useSortableRows(
+    products,
+    {
+      name: (product) => String(product.name || ''),
+      category: (product) => String(product.category || ''),
+      price: (product) => Number(product.price),
+      stock_quantity: (product) => Number(product.stock_quantity)
+    },
+    'name',
+    'asc'
+  );
+
+  const { sortedRows: sortedLogs, sortConfig: logSort, handleSort: handleLogSort } = useSortableRows(
+    logs,
+    {
+      sale_id: (log) => Number(log.sale_id),
+      sale_date: (log) => new Date(log.sale_date).getTime(),
+      employee_name: (log) => String(log.employee_name || ''),
+      role: (log) => String(log.role || ''),
+      line_items: (log) => Number(log.line_items),
+      total_amount: (log) => Number(log.total_amount)
+    },
+    'sale_date',
+    'desc'
   );
 
   function loadProductIntoForm(product) {
@@ -78,12 +139,6 @@ function ManagerDashboard({
           <p className="font-title text-xs uppercase tracking-[0.4em] text-neonCyan">Manager Control Dash</p>
           <h1 className="font-title text-2xl uppercase text-white sm:text-3xl">Hello, {user.name}</h1>
         </div>
-        <button
-          onClick={onRefreshAll}
-          className="rounded-md border border-neonCyan/55 bg-neonCyan/10 px-4 py-2 text-sm uppercase tracking-widest text-neonCyan shadow-[0_0_15px_rgba(0,240,255,0.45)]"
-        >
-          Refresh Analytics
-        </button>
       </header>
 
       <div className="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -92,7 +147,7 @@ function ManagerDashboard({
           <p className="font-title text-3xl text-neonCyan">{products.length}</p>
         </div>
         <div className="panel rounded-xl p-4 shadow-[0_0_20px_rgba(57,255,20,0.18)]">
-          <p className="text-xs uppercase tracking-[0.2em] text-cyan-100/70">Revenue (Selected Window)</p>
+          <p className="text-xs uppercase tracking-[0.2em] text-cyan-100/70">Revenue</p>
           <p className="font-title text-3xl text-neonGreen">{formatRupees(totalRevenue)}</p>
         </div>
         <div className="panel rounded-xl p-4 shadow-[0_0_20px_rgba(255,0,127,0.18)]">
@@ -106,35 +161,31 @@ function ManagerDashboard({
           <h2 className="mb-3 font-title text-lg uppercase text-neonCyan">Inventory Control</h2>
 
           <form onSubmit={handleSubmit} className="mb-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <input
-              className="rounded-md border border-neonCyan/35 bg-[#091019] px-3 py-2 text-cyan-100 outline-none focus:border-neonCyan"
+            <FloatingField
+              label="Product name"
               value={form.name}
               onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
-              placeholder="Product name"
               required
             />
-            <input
-              className="rounded-md border border-neonCyan/35 bg-[#091019] px-3 py-2 text-cyan-100 outline-none focus:border-neonCyan"
+            <FloatingField
+              label="Category"
               value={form.category}
               onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))}
-              placeholder="Category"
               required
             />
-            <input
-              className="rounded-md border border-neonCyan/35 bg-[#091019] px-3 py-2 text-cyan-100 outline-none focus:border-neonCyan"
+            <FloatingField
+              label="Price"
               value={form.price}
               onChange={(e) => setForm((prev) => ({ ...prev, price: e.target.value }))}
-              placeholder="Price"
               type="number"
               step="0.01"
               min="0"
               required
             />
-            <input
-              className="rounded-md border border-neonCyan/35 bg-[#091019] px-3 py-2 text-cyan-100 outline-none focus:border-neonCyan"
+            <FloatingField
+              label="Stock"
               value={form.stock_quantity}
               onChange={(e) => setForm((prev) => ({ ...prev, stock_quantity: e.target.value }))}
-              placeholder="Stock"
               type="number"
               min="0"
               required
@@ -159,14 +210,29 @@ function ManagerDashboard({
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="text-left text-cyan-100/80">
-                  <th className="pb-2">Name</th>
-                  <th className="pb-2">Price</th>
-                  <th className="pb-2">Stock</th>
+                  <th className="pb-2">
+                    <button type="button" onClick={() => handleProductSort('name')} className="flex items-center gap-1 uppercase tracking-wider hover:text-neonCyan">
+                      Name
+                      {productSort.key === 'name' ? <span>{productSort.direction === 'asc' ? '↑' : '↓'}</span> : null}
+                    </button>
+                  </th>
+                  <th className="pb-2">
+                    <button type="button" onClick={() => handleProductSort('price')} className="flex items-center gap-1 uppercase tracking-wider hover:text-neonCyan">
+                      Price
+                      {productSort.key === 'price' ? <span>{productSort.direction === 'asc' ? '↑' : '↓'}</span> : null}
+                    </button>
+                  </th>
+                  <th className="pb-2">
+                    <button type="button" onClick={() => handleProductSort('stock_quantity')} className="flex items-center gap-1 uppercase tracking-wider hover:text-neonCyan">
+                      Stock
+                      {productSort.key === 'stock_quantity' ? <span>{productSort.direction === 'asc' ? '↑' : '↓'}</span> : null}
+                    </button>
+                  </th>
                   <th className="pb-2">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {products.map((product) => (
+                {sortedProducts.map((product) => (
                   <tr key={product.product_id} className="border-t border-neonCyan/15">
                     <td className="py-2">
                       <p className="font-title text-xs uppercase text-white">{product.name}</p>
@@ -196,22 +262,30 @@ function ManagerDashboard({
         <section className="panel rounded-xl p-4 2xl:col-span-4">
           <h2 className="mb-3 font-title text-lg uppercase text-neonCyan">Revenue Pulse</h2>
           <div className="rounded-md border border-neonCyan/20 bg-[#081019] p-3">
-            <div className="flex h-56 items-end gap-2">
-              {revenueData.length === 0 ? (
+            <div className="mb-3 flex items-center justify-between text-[11px] uppercase tracking-[0.22em] text-cyan-100/65">
+              <span>14-day revenue trend</span>
+              <span>{formatRupees(avgRevenue)} avg/day</span>
+            </div>
+            <div className="neon-scroll flex h-60 items-end gap-1.5 overflow-x-auto rounded-md bg-[#061018] px-2 py-3 shadow-[inset_0_0_0_1px_rgba(0,240,255,0.08)]">
+              {revenueSeries.length === 0 ? (
                 <p className="text-sm text-cyan-100/60">No sales yet.</p>
               ) : (
-                revenueData.map((day) => {
+                revenueSeries.map((day) => {
                   const value = Number(day.daily_total || 0);
-                  const pct = Math.max((value / maxRevenue) * 100, 4);
+                  const heightPx = Math.max((value / maxRevenue) * 180, value > 0 ? 18 : 8);
+                  const label = String(day.sale_day).slice(5).replace(/-/g, '/');
 
                   return (
-                    <div key={day.sale_day} className="flex flex-1 flex-col items-center gap-1">
+                    <div key={day.sale_day} className="flex w-[44px] shrink-0 flex-col items-center gap-1.5 sm:w-[48px]">
                       <div
-                        style={{ height: `${pct}%` }}
-                        className="w-full rounded-t-sm bg-gradient-to-t from-neonCyan/70 to-neonPink/80 shadow-[0_0_15px_rgba(0,240,255,0.45)]"
+                        style={{ height: `${heightPx}px` }}
+                        className={`w-full rounded-t-sm bg-gradient-to-t from-neonCyan/80 via-neonGreen/70 to-neonPink/90 shadow-[0_0_15px_rgba(0,240,255,0.45)] ${value === 0 ? 'opacity-35' : ''}`}
                         title={`${day.sale_day}: ${formatRupees(value)}`}
                       />
-                      <span className="text-[10px] text-cyan-100/70">{String(day.sale_day).slice(5)}</span>
+                      <div className="text-center leading-none">
+                        <span className="block text-[9px] text-cyan-100/70">{label}</span>
+                        <span className="mt-1 block text-[9px] text-neonCyan">{formatRupees(value)}</span>
+                      </div>
                     </div>
                   );
                 })
@@ -223,7 +297,7 @@ function ManagerDashboard({
         <section className="panel rounded-xl p-4 2xl:col-span-3">
           <h2 className="mb-3 font-title text-lg uppercase text-neonCyan">Raw Sales Logs</h2>
           <div className="neon-scroll max-h-[56vh] space-y-2 overflow-auto pr-1">
-            {logs.map((log) => (
+            {sortedLogs.map((log) => (
               <article
                 key={log.sale_id}
                 className="rounded-md border border-neonCyan/25 bg-[#0a1119] p-2 shadow-[0_0_10px_rgba(0,240,255,0.2)]"
@@ -236,6 +310,15 @@ function ManagerDashboard({
                 </p>
               </article>
             ))}
+          </div>
+        </section>
+        <section className="panel rounded-xl p-4 2xl:col-span-3">
+          <h2 className="mb-3 font-title text-lg uppercase text-neonCyan">Employee Management</h2>
+          <p className="mb-3 text-sm text-cyan-100/70">Manage employee accounts on a dedicated page.</p>
+          <div>
+            <button onClick={onManageEmployees} className="rounded-md border border-neonCyan/45 bg-neonCyan/10 px-3 py-2 text-sm uppercase tracking-widest text-neonCyan">
+              Open Employees Page
+            </button>
           </div>
         </section>
       </div>

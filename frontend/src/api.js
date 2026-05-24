@@ -62,10 +62,38 @@ export function processSale(token, items) {
   }, token);
 }
 
+export function getMySales(token) {
+  return request('/sales/mine', { method: 'GET' }, token);
+}
+
 export function getRevenue(token, days = 14) {
   return request(`/dashboard/revenue?days=${days}`, { method: 'GET' }, token);
 }
 
 export function getLogs(token) {
   return request('/dashboard/logs', { method: 'GET' }, token);
+}
+
+export function getEmployees(token) {
+  return request('/employees', { method: 'GET' }, token);
+}
+
+export function createEmployee(token, payload) {
+  return request('/employees', { method: 'POST', body: JSON.stringify(payload) }, token);
+}
+
+export function updateEmployee(token, id, payload) {
+  return request(`/employees/${id}`, { method: 'PUT', body: JSON.stringify(payload) }, token);
+}
+
+export function deleteEmployee(token, id) {
+  return request(`/employees/${id}`, { method: 'DELETE' }, token);
+}
+
+export function getAccountantSales(token) {
+  return request('/accountant/sales', { method: 'GET' }, token);
+}
+
+export function getAccountantSummary(token) {
+  return request('/accountant/summary', { method: 'GET' }, token);
 }

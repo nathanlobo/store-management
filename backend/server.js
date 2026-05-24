@@ -60,31 +60,182 @@ async function ensureDefaultUsers() {
   const managerPassword = process.env.DEFAULT_MANAGER_PASSWORD || 'Manager@123';
   const cashierName = process.env.DEFAULT_CASHIER_NAME || 'cashier';
   const cashierPassword = process.env.DEFAULT_CASHIER_PASSWORD || 'Cashier@123';
+  const accountantName = process.env.DEFAULT_ACCOUNTANT_NAME || 'accountant';
+  const accountantPassword = process.env.DEFAULT_ACCOUNTANT_PASSWORD || 'Account@123';
 
   const [existingUsers] = await pool.query(
-    'SELECT employee_id, name, role FROM EMPLOYEE WHERE role IN (?, ?)',
-    ['MANAGER', 'CASHIER']
+    'SELECT employee_id, name, role FROM EMPLOYEE WHERE role IN (?, ?, ?)',
+    ['MANAGER', 'CASHIER', 'ACCOUNTANT']
   );
 
   const hasManager = existingUsers.some((u) => u.role === 'MANAGER');
   const hasCashier = existingUsers.some((u) => u.role === 'CASHIER');
+  const hasAccountant = existingUsers.some((u) => u.role === 'ACCOUNTANT');
 
   if (!hasManager) {
     const managerHash = await bcrypt.hash(managerPassword, 10);
     await pool.query(
-      'INSERT INTO EMPLOYEE (name, role, password) VALUES (?, ?, ?)',
-      [managerName, 'MANAGER', managerHash]
+      'INSERT INTO EMPLOYEE (name, username, role, password) VALUES (?, ?, ?, ?)',
+      [managerName, managerName.toLowerCase(), 'MANAGER', managerHash]
     );
   }
 
   if (!hasCashier) {
     const cashierHash = await bcrypt.hash(cashierPassword, 10);
     await pool.query(
-      'INSERT INTO EMPLOYEE (name, role, password) VALUES (?, ?, ?)',
-      [cashierName, 'CASHIER', cashierHash]
+      'INSERT INTO EMPLOYEE (name, username, role, password) VALUES (?, ?, ?, ?)',
+      [cashierName, cashierName.toLowerCase(), 'CASHIER', cashierHash]
+    );
+  }
+
+  if (!hasAccountant) {
+    const accountantHash = await bcrypt.hash(accountantPassword, 10);
+    await pool.query(
+      'INSERT INTO EMPLOYEE (name, username, role, password) VALUES (?, ?, ?, ?)',
+      [accountantName, accountantName.toLowerCase(), 'ACCOUNTANT', accountantHash]
     );
   }
 }
+
+// Employee management (Manager only)
+app.get('/api/employees', authenticateToken, authorizeRoles('MANAGER'), async (_req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT employee_id, name, username, role, created_at FROM EMPLOYEE ORDER BY created_at DESC');
+    return res.json(rows);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to fetch employees', error: error.message });
+  }
+});
+
+app.post('/api/employees', authenticateToken, authorizeRoles('MANAGER'), async (req, res) => {
+  const { name, username, role, password } = req.body;
+
+  if (!name || !username || !role || !password) {
+    return res.status(400).json({ message: 'name, username, role and password are required' });
+  }
+
+  const allowedRoles = ['MANAGER', 'CASHIER', 'ACCOUNTANT'];
+
+  if (!allowedRoles.includes(role)) {
+    return res.status(400).json({ message: 'Invalid role' });
+  }
+
+  // sanitize and validate username: lowercase, only a-z0-9_. allowed
+  const uname = String(username || '').trim().toLowerCase();
+  if (!/^[a-z0-9_.]+$/.test(uname)) {
+    return res.status(400).json({ message: 'Invalid username. Use lowercase letters, numbers, underscore and dot only.' });
+  }
+
+  try {
+    // ensure uniqueness
+    const [exists] = await pool.query('SELECT employee_id FROM EMPLOYEE WHERE username = ? LIMIT 1', [uname]);
+    if (exists.length > 0) {
+      return res.status(409).json({ message: 'Username already exists' });
+    }
+
+    const hash = await bcrypt.hash(password, 10);
+    const [result] = await pool.query('INSERT INTO EMPLOYEE (name, username, role, password) VALUES (?, ?, ?, ?)', [name, uname, role, hash]);
+    return res.status(201).json({ employee_id: result.insertId, message: 'Employee created' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to create employee', error: error.message });
+  }
+});
+
+// Update employee (manager only)
+app.put('/api/employees/:id', authenticateToken, authorizeRoles('MANAGER'), async (req, res) => {
+  const { id } = req.params;
+  const { name, username, role, password } = req.body;
+
+  if (!name || !username || !role) {
+    return res.status(400).json({ message: 'name, username and role are required' });
+  }
+
+  const allowedRoles = ['MANAGER', 'CASHIER', 'ACCOUNTANT'];
+  if (!allowedRoles.includes(role)) {
+    return res.status(400).json({ message: 'Invalid role' });
+  }
+
+  const uname = String(username || '').trim().toLowerCase();
+  if (!/^[a-z0-9_.]+$/.test(uname)) {
+    return res.status(400).json({ message: 'Invalid username. Use lowercase letters, numbers, underscore and dot only.' });
+  }
+
+  try {
+    // check uniqueness excluding current id
+    const [exists] = await pool.query('SELECT employee_id FROM EMPLOYEE WHERE username = ? AND employee_id <> ? LIMIT 1', [uname, id]);
+    if (exists.length > 0) {
+      return res.status(409).json({ message: 'Username already exists' });
+    }
+
+    if (password && password.length > 0) {
+      const hash = await bcrypt.hash(password, 10);
+      await pool.query('UPDATE EMPLOYEE SET name = ?, username = ?, role = ?, password = ? WHERE employee_id = ?', [name, uname, role, hash, id]);
+    } else {
+      await pool.query('UPDATE EMPLOYEE SET name = ?, username = ?, role = ? WHERE employee_id = ?', [name, uname, role, id]);
+    }
+
+    return res.json({ message: 'Employee updated' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to update employee', error: error.message });
+  }
+});
+
+// Delete employee (manager only)
+app.delete('/api/employees/:id', authenticateToken, authorizeRoles('MANAGER'), async (req, res) => {
+  const { id } = req.params;
+
+  try {
+    // prevent self-delete
+    if (String(req.user.employee_id) === String(id)) {
+      return res.status(400).json({ message: 'Cannot delete your own account' });
+    }
+
+    await pool.query('DELETE FROM EMPLOYEE WHERE employee_id = ?', [id]);
+    return res.json({ message: 'Employee deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to delete employee', error: error.message });
+  }
+});
+
+// Accountant endpoints: full sales and summary
+app.get('/api/accountant/sales', authenticateToken, authorizeRoles('ACCOUNTANT', 'MANAGER'), async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT s.sale_id, s.sale_date, s.total_amount, e.name AS employee_name, e.role AS employee_role,
+              si.sale_item_id, si.product_id, si.quantity, si.unit_price, p.name AS product_name
+       FROM SALE s
+       INNER JOIN EMPLOYEE e ON s.employee_id = e.employee_id
+       INNER JOIN SALE_ITEM si ON si.sale_id = s.sale_id
+       INNER JOIN PRODUCT p ON si.product_id = p.product_id
+       ORDER BY s.sale_date DESC`
+    );
+
+    return res.json(rows);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to fetch sales for accountant', error: error.message });
+  }
+});
+
+app.get('/api/accountant/summary', authenticateToken, authorizeRoles('ACCOUNTANT', 'MANAGER'), async (req, res) => {
+  try {
+    const [[{ total_revenue }]] = await pool.query(`SELECT ROUND(COALESCE(SUM(total_amount),0),2) AS total_revenue FROM SALE`);
+    const [[{ total_sales }]] = await pool.query(`SELECT COUNT(*) AS total_sales FROM SALE`);
+    const [[{ avg_sale }]] = await pool.query(`SELECT ROUND(COALESCE(AVG(total_amount),0),2) AS avg_sale FROM SALE`);
+
+    const [topProducts] = await pool.query(
+      `SELECT p.product_id, p.name, ROUND(SUM(si.quantity * si.unit_price),2) AS revenue, SUM(si.quantity) AS units_sold
+       FROM SALE_ITEM si
+       INNER JOIN PRODUCT p ON si.product_id = p.product_id
+       GROUP BY p.product_id, p.name
+       ORDER BY revenue DESC
+       LIMIT 10`
+    );
+
+    return res.json({ total_revenue: Number(total_revenue), total_sales: Number(total_sales), avg_sale: Number(avg_sale), topProducts });
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to generate accountant summary', error: error.message });
+  }
+});
 
 app.get('/api/health', async (_req, res) => {
   try {
@@ -103,16 +254,31 @@ app.post('/api/auth/login', async (req, res) => {
   }
 
   try {
-    const [rows] = await pool.query(
-      'SELECT employee_id, name, role, password FROM EMPLOYEE WHERE name = ? LIMIT 1',
-      [name]
+    const credential = String(name || '').trim();
+
+    // Try username (case-insensitive)
+    const [rowsByUsername] = await pool.query(
+      'SELECT employee_id, name, role, password, username FROM EMPLOYEE WHERE LOWER(username) = ? LIMIT 1',
+      [credential.toLowerCase()]
     );
 
-    if (rows.length === 0) {
-      return res.status(401).json({ message: 'Invalid credentials' });
-    }
+    let employee = null;
 
-    const employee = rows[0];
+    if (rowsByUsername.length > 0) {
+      employee = rowsByUsername[0];
+    } else {
+      // Fallback: allow login by name (case-insensitive) for backward compatibility
+      const [rowsByName] = await pool.query(
+        'SELECT employee_id, name, role, password, username FROM EMPLOYEE WHERE LOWER(name) = ? LIMIT 1',
+        [credential.toLowerCase()]
+      );
+
+      if (rowsByName.length === 0) {
+        return res.status(401).json({ message: 'Invalid credentials' });
+      }
+
+      employee = rowsByName[0];
+    }
     const passwordValid = await bcrypt.compare(password, employee.password);
 
     if (!passwordValid) {
@@ -297,6 +463,26 @@ app.post('/api/sales/process', authenticateToken, authorizeRoles('CASHIER', 'MAN
     return res.status(400).json({ message: 'Sale failed', error: error.message });
   } finally {
     connection.release();
+  }
+});
+
+// Cashier: fetch own sales (line-item rows) for quick history
+app.get('/api/sales/mine', authenticateToken, authorizeRoles('CASHIER', 'MANAGER'), async (req, res) => {
+  try {
+    const [rows] = await pool.query(
+      `SELECT s.sale_id, s.sale_date, s.total_amount, si.sale_item_id, si.product_id, si.quantity, si.unit_price, p.name AS product_name
+       FROM SALE s
+       INNER JOIN SALE_ITEM si ON si.sale_id = s.sale_id
+       INNER JOIN PRODUCT p ON si.product_id = p.product_id
+       WHERE s.employee_id = ?
+       ORDER BY s.sale_date DESC
+       LIMIT 100`,
+      [req.user.employee_id]
+    );
+
+    return res.json(rows);
+  } catch (error) {
+    return res.status(500).json({ message: 'Failed to fetch your sales', error: error.message });
   }
 });
 
