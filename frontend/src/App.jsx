@@ -44,8 +44,12 @@ function App() {
   const navigate = useNavigate();
   const [token, setToken] = useState(localStorage.getItem('token') || '');
   const [user, setUser] = useState(() => {
-    const raw = localStorage.getItem('user');
-    return raw ? JSON.parse(raw) : null;
+    try {
+      const raw = localStorage.getItem('user');
+      return raw && raw !== 'undefined' ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   });
   const [products, setProducts] = useState([]);
   const [revenueData, setRevenueData] = useState([]);

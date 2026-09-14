@@ -56,3 +56,18 @@ CREATE TABLE IF NOT EXISTS SALE_ITEM (
   INDEX idx_sale_item_sale (sale_id),
   INDEX idx_sale_item_product (product_id)
 ) ENGINE=InnoDB;
+
+DELIMITER //
+
+CREATE TRIGGER after_sale_item_insert
+AFTER INSERT ON SALE_ITEM
+FOR EACH ROW
+BEGIN
+    UPDATE PRODUCT 
+    SET stock_quantity = stock_quantity - NEW.quantity 
+    WHERE product_id = NEW.product_id;
+END;
+//
+
+DELIMITER ;
+

@@ -439,12 +439,6 @@ app.post('/api/sales/process', authenticateToken, authorizeRoles('CASHIER', 'MAN
       [saleItemValues]
     );
 
-    for (const item of normalizedItems) {
-      await connection.query(
-        'UPDATE PRODUCT SET stock_quantity = stock_quantity - ? WHERE product_id = ?',
-        [item.quantity, item.product_id]
-      );
-    }
 
     await connection.query('COMMIT');
 
@@ -537,13 +531,18 @@ app.use((err, _req, res, _next) => {
 async function startServer() {
   try {
     await pool.query('SELECT 1');
-    await ensureDefaultUsers();
+    try {
+      await ensureDefaultUsers();
+    } catch (e) {
+      console.error('ensureDefaultUsers failed:', e && e.stack ? e.stack : e);
+      throw e;
+    }
 
     app.listen(PORT, () => {
       console.log(`Backend listening on port ${PORT}`);
     });
   } catch (error) {
-    console.error('Failed to start server:', error.message);
+    console.error('Failed to start server:', error && error.stack ? error.stack : error);
     process.exit(1);
   }
 }
